@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+motor
+beanie
+pydantic
+pydantic-settings
+langchain
+langchain-community
+langchain-ollama
+python-multipart
+aiofiles
+httpx
+python-dateutil
+python-jose
+python-dotenv

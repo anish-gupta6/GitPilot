@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>GitOps AI Standup Agent</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    ::-webkit-scrollbar{width:6px;height:6px}
+    ::-webkit-scrollbar-track{background:#1e293b}
+    ::-webkit-scrollbar-thumb{background:#475569;border-radius:3px}
+    ::-webkit-scrollbar-thumb:hover{background:#64748b}
+    @keyframes skeleton-pulse{0%,100%{opacity:1}50%{opacity:.4}}
+    .skeleton{animation:skeleton-pulse 1.5s ease-in-out infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .spinner{animation:spin .8s linear infinite;border:2px solid #334155;border-top-color:#3b82f6;border-radius:50%;width:16px;height:16px;display:inline-block}
+    .md-body h3{font-size:1.05rem;font-weight:700;margin:1rem 0 .4rem;color:#e2e8f0}
+    .md-body h4{font-size:.95rem;font-weight:600;margin:.8rem 0 .3rem;color:#cbd5e1}
+    .md-body p{margin:.4rem 0;line-height:1.65;color:#94a3b8}
+    .md-body ul{list-style:disc;padding-left:1.4rem;margin:.4rem 0;color:#94a3b8}
+    .md-body li{margin:.2rem 0;line-height:1.55}
+    .md-body strong{color:#e2e8f0}
+    .md-body code{background:#0f172a;border-radius:4px;padding:1px 5px;font-size:.82rem;color:#7dd3fc}
+    .md-body pre{background:#0f172a;border-radius:6px;padding:.8rem 1rem;overflow-x:auto;margin:.6rem 0}
+    .md-body pre code{background:none;padding:0}
+    .md-body hr{border-color:#334155;margin:.8rem 0}
+    .bubble-user{background:#1e3a5f;border-radius:16px 16px 4px 16px}
+    .bubble-ai{background:#1e293b;border-radius:16px 16px 16px 4px;border:1px solid #334155}
+    .dot-ok{background:#22c55e}
+    .dot-error{background:#ef4444}
+    .dot-warn{background:#f59e0b}
+    .dot-idle{background:#64748b}
+    @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+    .dot-loading{background:#3b82f6;animation:blink 1s ease-in-out infinite}
+    .repo-btn-active{background:#1e293b;box-shadow:inset 2px 0 0 #3b82f6}
+  </style>
+</head>
+
+<body class="h-full bg-slate-950 text-slate-200 font-sans flex flex-col overflow-hidden">
+
+<!-- ══ LOGIN SCREEN (shown when not authenticated) ══════════════════════════ -->
+<div id="login-screen" class="hidden fixed inset-0 bg-slate-950 flex items-center justify-center z-50">
+  <div class="text-center max-w-sm px-6">
+    <div class="text-5xl mb-6">🤖</div>
+    <h1 class="text-2xl font-bold text-white mb-2">GitPilot</h1>
+    <p class="text-slate-400 text-sm mb-8">Connect your GitHub account to automatically track repositories and generate AI-powered standup summaries.</p>
+    <a href="/auth/login"
+       class="inline-flex items-center gap-3 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-medium px-6 py-3 rounded-xl transition text-sm">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+      Continue with GitHub
+    </a>
+    <p class="text-slate-600 text-xs mt-6">Requires <code class="text-slate-500">repo</code> and <code class="text-slate-500">admin:repo_hook</code> scopes to register webhooks.</p>
+  </div>
+</div>
+
+<!-- ══ MAIN APP (shown when authenticated) ══════════════════════════════════ -->
+<div id="app-screen" class="hidden flex flex-col h-full overflow-hidden">
+
+  <!-- HEADER -->
+  <header class="flex-none bg-slate-900 border-b border-slate-800 px-5 py-3 flex items-center justify-between shadow-lg">
+    <div class="flex items-center gap-3">
+      <!-- <span class="text-xl select-none">🤖</span> -->
+      <div>
+        <h1 class="text-base font-bold tracking-tight text-white leading-none">GitPilot</h1>
+        <p class="text-xs text-slate-500 mt-0.5">Ollama · LangChain · MongoDB</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-4">
+      <!-- Status dots -->
+      <div class="flex items-center gap-4">
+        <div class="flex items-center gap-1.5 text-xs">
+          <span id="dot-db" class="inline-block w-2 h-2 rounded-full dot-idle"></span>
+          <span class="text-slate-500">DB</span>
+        </div>
+        <div class="flex items-center gap-1.5 text-xs">
+          <span id="dot-ollama" class="inline-block w-2 h-2 rounded-full dot-idle"></span>
+          <span class="text-slate-500">Ollama</span>
+        </div>
+      </div>
+      <!-- User avatar + menu -->
+      <div class="flex items-center gap-2">
+        <img id="user-avatar" src="" alt="" class="w-7 h-7 rounded-full bg-slate-700 hidden"/>
+        <span id="user-name" class="text-xs text-slate-400"></span>
+        <button id="btn-logout"
+          class="text-xs text-slate-500 hover:text-red-400 border border-slate-700 hover:border-red-800 px-2 py-1 rounded transition">
+          Logout
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- BODY: sidebar + content -->
+  <div class="flex flex-1 overflow-hidden">
+
+    <!-- SIDEBAR -->
+    <aside class="w-68 flex-none bg-slate-900 border-r border-slate-800 flex flex-col overflow-hidden" style="width:272px">
+
+      <div class="px-4 py-3 border-b border-slate-800 space-y-2">
+        <!-- Sync button -->
+        <button id="btn-sync"
+          class="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-medium px-3 py-2 rounded-lg transition">
+          <span id="sync-icon">⟳ Sync GitHub Repos</span>
+          <span id="sync-spinner" class="spinner hidden"></span>
+        </button>
+        <!-- Filter -->
+        <input id="repo-search" placeholder="Filter repositories…"
+          class="w-full bg-slate-800 border border-slate-700 rounded-md px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 outline-none focus:border-blue-500 transition"/>
+      </div>
+
+      <!-- Sync result banner -->
+      <div id="sync-banner" class="hidden px-4 py-2 text-xs border-b border-slate-800"></div>
+
+      <!-- Repo list -->
+      <nav id="repo-list" class="flex-1 overflow-y-auto py-1">
+        <div id="repo-list-skeleton" class="hidden px-3 pt-2 space-y-1.5">
+          <div class="skeleton h-12 rounded-lg bg-slate-800"></div>
+          <div class="skeleton h-12 rounded-lg bg-slate-800"></div>
+          <div class="skeleton h-12 rounded-lg bg-slate-800"></div>
+          <div class="skeleton h-12 rounded-lg bg-slate-800"></div>
+        </div>
+        <p id="repo-empty" class="hidden px-4 py-8 text-xs text-slate-500 text-center leading-relaxed">
+          No repositories yet.<br/>Click <strong class="text-slate-400">Sync GitHub Repos</strong><br/>to fetch and register webhooks.
+        </p>
+      </nav>
+
+      <div class="px-4 py-2.5 border-t border-slate-800 flex items-center justify-between">
+        <span class="text-xs text-slate-500">Tracked repos</span>
+        <span id="repo-count" class="bg-slate-800 text-slate-300 font-mono text-xs px-2 py-0.5 rounded">—</span>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 flex flex-col overflow-hidden">
+
+      <!-- Empty state -->
+      <div id="empty-state" class="flex-1 flex flex-col items-center justify-center text-center px-8 gap-3">
+        <div class="text-5xl">📊</div>
+        <h2 class="text-lg font-semibold text-slate-300">Select a Repository</h2>
+        <p class="text-slate-500 text-sm max-w-xs">Pick a repo from the sidebar to view its AI-generated standup summary and chat with the activity data.</p>
+      </div>
+
+      <!-- Repo detail -->
+      <div id="repo-detail" class="hidden flex-1 flex flex-col overflow-hidden">
+
+        <!-- Repo title bar -->
+        <div class="flex-none px-5 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="detail-private-badge" class="hidden text-xs bg-slate-700 text-slate-400 px-1.5 py-0.5 rounded">private</span>
+            <a id="detail-repo-link" href="#" target="_blank"
+               class="font-mono text-sm font-semibold text-blue-400 hover:text-blue-300 truncate transition"></a>
+          </div>
+          <button id="btn-refresh-summary"
+            class="flex-none text-xs bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
+            <span id="refresh-icon">↻ Regenerate</span>
+            <span id="refresh-spinner" class="spinner hidden"></span>
+          </button>
+        </div>
+
+        <!-- Two columns -->
+        <div class="flex flex-1 overflow-hidden divide-x divide-slate-800">
+
+          <!-- SUMMARY PANEL -->
+          <section class="w-1/2 flex flex-col overflow-hidden">
+            <div class="flex-none px-4 py-2.5 flex items-center justify-between border-b border-slate-800">
+              <h2 class="text-xs font-semibold text-slate-300 uppercase tracking-widest">Executive Summary <span class="text-slate-500 font-normal normal-case">· last 24h</span></h2>
+              <div id="summary-meta" class="text-xs text-slate-500"></div>
+            </div>
+            <div class="flex-1 overflow-y-auto p-4">
+              <div id="summary-skeleton" class="hidden space-y-2.5">
+                <div class="skeleton h-4 w-2/3 rounded bg-slate-800"></div>
+                <div class="skeleton h-3 w-full rounded bg-slate-800"></div>
+                <div class="skeleton h-3 w-5/6 rounded bg-slate-800"></div>
+                <div class="skeleton h-3 w-4/6 rounded bg-slate-800"></div>
+                <div class="skeleton h-4 w-1/2 rounded bg-slate-800 mt-3"></div>
+                <div class="skeleton h-3 w-full rounded bg-slate-800"></div>
+                <div class="skeleton h-3 w-3/4 rounded bg-slate-800"></div>
+              </div>
+              <div id="summary-content" class="hidden md-body text-sm leading-relaxed"></div>
+              <div id="summary-error" class="hidden bg-red-950 border border-red-800 rounded-lg p-3 text-xs text-red-300"></div>
+              <div id="summary-placeholder" class="flex flex-col items-center justify-center h-full text-center text-slate-600 gap-2 py-12">
+                <span class="text-3xl">📋</span>
+                <p class="text-sm">Select a repo to generate its standup summary.</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- CHAT PANEL -->
+          <section class="w-1/2 flex flex-col overflow-hidden">
+            <div class="flex-none px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
+              <h2 class="text-xs font-semibold text-slate-300 uppercase tracking-widest">Deep-Dive Chat <span class="text-slate-500 font-normal normal-case">· last 48h</span></h2>
+              <button id="btn-clear-chat" class="text-xs text-slate-600 hover:text-slate-400 transition">Clear</button>
+            </div>
+            <div id="chat-log" class="flex-1 overflow-y-auto p-3 space-y-3 scroll-smooth">
+              <div id="chat-hint" class="text-center text-xs text-slate-600 py-6 leading-relaxed">
+                Ask anything about this repo's recent activity.<br/>
+                <span class="italic text-slate-700">"Who opened PRs?" · "Any deploys?" · "What changed in auth?"</span>
+              </div>
+            </div>
+            <div class="flex-none border-t border-slate-800 p-3 flex gap-2">
+              <textarea id="chat-input" rows="2"
+                placeholder="Ask about this repo's activity… (Ctrl+Enter to send)"
+                class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder-slate-500 outline-none focus:border-blue-500 resize-none transition"></textarea>
+              <button id="btn-send"
+                class="self-end bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white px-4 py-2 rounded-lg text-xs font-medium transition flex items-center gap-1.5 whitespace-nowrap">
+                <span id="send-text">Send ↑</span>
+                <span id="send-spinner" class="spinner hidden"></span>
+              </button>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- ══ JAVASCRIPT ════════════════════════════════════════════════════════════ -->
+<script>
+"use strict";
+
+// ── State ─────────────────────────────────────────────────────────────────────
+const state = {
+  user:           null,
+  repos:          [],
+  selectedRepo:   null,
+  chatHistory:    {},   // { repoId: [{role,content,ts}] }
+  summaryCache:   {},   // { repoId: {md, eventCount, generatedAt} }
+  summaryLoading: false,
+  chatLoading:    false,
+};
+
+// ── DOM refs ──────────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const loginScreen   = $("login-screen");
+const appScreen     = $("app-screen");
+const dotDb         = $("dot-db");
+const dotOllama     = $("dot-ollama");
+const repoListEl    = $("repo-list");
+const repoSkeleton  = $("repo-list-skeleton");
+const repoEmptyEl   = $("repo-empty");
+const repoCountEl   = $("repo-count");
+const repoSearchEl  = $("repo-search");
+const emptyStateEl  = $("empty-state");
+const repoDetailEl  = $("repo-detail");
+const syncBanner    = $("sync-banner");
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+function setDot(el, s) {
+  el.className = "inline-block w-2 h-2 rounded-full";
+  el.classList.add({ ok: "dot-ok", error: "dot-error", warn: "dot-warn", loading: "dot-loading" }[s] || "dot-idle");
+}
+
+function relTime(iso) {
+  const d = (Date.now() - new Date(iso)) / 1000;
+  if (d < 60)    return "just now";
+  if (d < 3600)  return `${Math.floor(d/60)}m ago`;
+  if (d < 86400) return `${Math.floor(d/3600)}h ago`;
+  return `${Math.floor(d/86400)}d ago`;
+}
+
+function renderMd(md) {
+  return marked.parse(md || "", { breaks: true });
+}
+
+async function apiFetch(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    ...opts,
+  });
+  if (res.status === 401) {
+    // Session expired — show login screen
+    showLogin();
+    throw new Error("Not authenticated");
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+// ── Auth ──────────────────────────────────────────────────────────────────────
+function showLogin() {
+  loginScreen.classList.remove("hidden");
+  appScreen.classList.add("hidden");
+}
+
+function showApp() {
+  loginScreen.classList.add("hidden");
+  appScreen.classList.remove("hidden");
+}
+
+async function loadCurrentUser() {
+  try {
+    const user = await apiFetch("/auth/me");
+    state.user = user;
+    $("user-name").textContent = user.display_name || user.github_username;
+    const avatar = $("user-avatar");
+    if (user.avatar_url) {
+      avatar.src = user.avatar_url;
+      avatar.classList.remove("hidden");
+    }
+    showApp();
+    return true;
+  } catch {
+    showLogin();
+    return false;
+  }
+}
+
+$("btn-logout").addEventListener("click", async () => {
+  await fetch("/auth/logout", { method: "POST", credentials: "same-origin" });
+  showLogin();
+});
+
+// ── Health ────────────────────────────────────────────────────────────────────
+async function loadHealth() {
+  setDot(dotDb, "loading");
+  setDot(dotOllama, "loading");
+  try {
+    const d = await apiFetch("/health");
+    setDot(dotDb,     d.database === "ok" ? "ok" : "error");
+    setDot(dotOllama, d.ollama   === "ok" ? "ok" : "warn");
+  } catch {
+    setDot(dotDb, "error");
+    setDot(dotOllama, "error");
+  }
+}
+
+// ── Repo list ─────────────────────────────────────────────────────────────────
+function renderRepoList(filter = "") {
+  repoListEl.querySelectorAll(".repo-btn").forEach(el => el.remove());
+  const lc       = filter.toLowerCase();
+  const filtered = state.repos.filter(r =>
+    !lc || r.full_name.toLowerCase().includes(lc)
+  );
+
+  repoSkeleton.classList.add("hidden");
+  repoEmptyEl.classList.toggle("hidden", filtered.length > 0);
+
+  filtered.forEach(repo => {
+    const btn = document.createElement("button");
+    const isActive = state.selectedRepo?.github_repo_id === repo.github_repo_id;
+    btn.className = [
+      "repo-btn w-full text-left px-3 py-2.5 flex flex-col gap-0.5",
+      "hover:bg-slate-800 transition",
+      isActive ? "repo-btn-active bg-slate-800" : "",
+    ].join(" ");
+    btn.innerHTML = `
+      <div class="flex items-center gap-1.5 min-w-0">
+        ${repo.private ? '<span class="text-xs bg-slate-700 text-slate-400 px-1 rounded flex-none">pvt</span>' : ''}
+        <span class="font-mono text-xs font-medium text-blue-400 truncate">${repo.full_name}</span>
+      </div>
+      <span class="text-xs text-slate-600 pl-0.5">updated ${relTime(repo.updated_at)}</span>
+    `;
+    btn.addEventListener("click", () => selectRepo(repo));
+    repoListEl.appendChild(btn);
+  });
+}
+
+async function loadRepositories() {
+  repoSkeleton.classList.remove("hidden");
+  repoEmptyEl.classList.add("hidden");
+  try {
+    const data  = await apiFetch("/api/repositories");
+    state.repos = data.repositories || [];
+    repoCountEl.textContent = state.repos.length;
+    renderRepoList(repoSearchEl.value);
+  } catch (err) {
+    repoSkeleton.classList.add("hidden");
+    repoEmptyEl.textContent = `Error: ${err.message}`;
+    repoEmptyEl.classList.remove("hidden");
+  }
+}
+
+repoSearchEl.addEventListener("input", () => renderRepoList(repoSearchEl.value));
+
+// ── Sync ──────────────────────────────────────────────────────────────────────
+$("btn-sync").addEventListener("click", async () => {
+  const btn    = $("btn-sync");
+  const icon   = $("sync-icon");
+  const spin   = $("sync-spinner");
+  btn.disabled = true;
+  icon.classList.add("hidden");
+  spin.classList.remove("hidden");
+  syncBanner.classList.add("hidden");
+
+  try {
+    const data = await apiFetch("/api/user/repos/sync", { method: "POST" });
+    const errCount = data.errors?.length || 0;
+    syncBanner.className = [
+      "px-4 py-2 text-xs border-b border-slate-800",
+      errCount ? "bg-amber-950 text-amber-300" : "bg-green-950 text-green-400",
+    ].join(" ");
+    syncBanner.textContent =
+      `✓ ${data.synced} repos synced · ${data.webhooks_registered} webhooks registered` +
+      (data.webhooks_already_existed ? ` · ${data.webhooks_already_existed} already existed` : "") +
+      (errCount ? ` · ${errCount} errors` : "");
+    syncBanner.classList.remove("hidden");
+    await loadRepositories();
+  } catch (err) {
+    syncBanner.className = "px-4 py-2 text-xs border-b border-slate-800 bg-red-950 text-red-400";
+    syncBanner.textContent = `Sync failed: ${err.message}`;
+    syncBanner.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    icon.classList.remove("hidden");
+    spin.classList.add("hidden");
+  }
+});
+
+// ── Select repo ───────────────────────────────────────────────────────────────
+function selectRepo(repo) {
+  state.selectedRepo = repo;
+  renderRepoList(repoSearchEl.value);
+
+  emptyStateEl.classList.add("hidden");
+  repoDetailEl.classList.remove("hidden");
+
+  const link = $("detail-repo-link");
+  link.textContent = repo.full_name;
+  link.href        = repo.html_url || "#";
+  $("detail-private-badge").classList.toggle("hidden", !repo.private);
+
+  renderChatHistory();
+
+  // Use cached summary if fresh (<5 min)
+  const cached = state.summaryCache[repo.github_repo_id];
+  if (cached && (Date.now() - new Date(cached.generatedAt)) < 5 * 60 * 1000) {
+    showSummary(cached.md, cached.eventCount, cached.generatedAt);
+  } else {
+    loadSummary(repo.github_repo_id);
+  }
+}
+
+// ── Summary ───────────────────────────────────────────────────────────────────
+function showSummarySkeleton() {
+  $("summary-skeleton").classList.remove("hidden");
+  $("summary-content").classList.add("hidden");
+  $("summary-error").classList.add("hidden");
+  $("summary-placeholder").classList.add("hidden");
+  $("summary-meta").textContent = "";
+}
+
+function showSummary(md, eventCount, generatedAt) {
+  $("summary-skeleton").classList.add("hidden");
+  $("summary-error").classList.add("hidden");
+  $("summary-placeholder").classList.add("hidden");
+  $("summary-content").innerHTML = renderMd(md);
+  $("summary-content").classList.remove("hidden");
+  $("summary-meta").textContent = `${eventCount} events · ${relTime(generatedAt)}`;
+}
+
+function showSummaryError(msg) {
+  $("summary-skeleton").classList.add("hidden");
+  $("summary-content").classList.add("hidden");
+  $("summary-placeholder").classList.add("hidden");
+  $("summary-error").textContent = `⚠ ${msg}`;
+  $("summary-error").classList.remove("hidden");
+}
+
+async function loadSummary(repoId) {
+  if (state.summaryLoading) return;
+  state.summaryLoading = true;
+  showSummarySkeleton();
+
+  const refreshIcon = $("refresh-icon");
+  const refreshSpin = $("refresh-spinner");
+  $("btn-refresh-summary").disabled = true;
+  refreshIcon.classList.add("hidden");
+  refreshSpin.classList.remove("hidden");
+
+  try {
+    const data = await apiFetch(`/api/reports/${repoId}/summary`);
+    state.summaryCache[repoId] = {
+      md:          data.summary_markdown,
+      eventCount:  data.event_count,
+      generatedAt: data.generated_at,
+    };
+    if (state.selectedRepo?.github_repo_id === repoId) {
+      showSummary(data.summary_markdown, data.event_count, data.generated_at);
+    }
+  } catch (err) {
+    if (state.selectedRepo?.github_repo_id === repoId) {
+      showSummaryError(err.message);
+    }
+  } finally {
+    state.summaryLoading = false;
+    $("btn-refresh-summary").disabled = false;
+    refreshIcon.classList.remove("hidden");
+    refreshSpin.classList.add("hidden");
+  }
+}
+
+$("btn-refresh-summary").addEventListener("click", () => {
+  if (!state.selectedRepo) return;
+  delete state.summaryCache[state.selectedRepo.github_repo_id];
+  loadSummary(state.selectedRepo.github_repo_id);
+});
+
+// ── Chat ──────────────────────────────────────────────────────────────────────
+function renderChatHistory() {
+  $("chat-log").querySelectorAll(".chat-msg").forEach(el => el.remove());
+  const repoId  = state.selectedRepo?.github_repo_id;
+  const history = (repoId && state.chatHistory[repoId]) || [];
+  $("chat-hint").classList.toggle("hidden", history.length > 0);
+  history.forEach(m => appendBubble(m.role, m.content, m.ts, false));
+  $("chat-log").scrollTop = $("chat-log").scrollHeight;
+}
+
+function appendBubble(role, content, ts, scroll = true) {
+  const wrap   = document.createElement("div");
+  wrap.className = `chat-msg flex flex-col ${role === "user" ? "items-end" : "items-start"}`;
+  const bubble = document.createElement("div");
+  bubble.className = `max-w-[90%] px-3 py-2 text-xs ${role === "user" ? "bubble-user text-slate-200" : "bubble-ai text-slate-300 md-body"}`;
+  if (role === "user") { bubble.textContent = content; }
+  else                 { bubble.innerHTML   = renderMd(content); }
+  const time = document.createElement("span");
+  time.className   = "text-xs text-slate-600 mt-0.5 px-1";
+  time.textContent = ts ? relTime(ts) : "now";
+  wrap.append(bubble, time);
+  $("chat-hint").classList.add("hidden");
+  $("chat-log").appendChild(wrap);
+  if (scroll) $("chat-log").scrollTop = $("chat-log").scrollHeight;
+}
+
+function showTyping() {
+  const el = document.createElement("div");
+  el.id = "typing-indicator";
+  el.className = "chat-msg flex items-start";
+  el.innerHTML = `<div class="bubble-ai px-4 py-3 text-slate-400 text-xs flex gap-1 items-center">
+    <span class="animate-bounce" style="animation-delay:0ms">●</span>
+    <span class="animate-bounce" style="animation-delay:150ms">●</span>
+    <span class="animate-bounce" style="animation-delay:300ms">●</span>
+  </div>`;
+  $("chat-log").appendChild(el);
+  $("chat-log").scrollTop = $("chat-log").scrollHeight;
+}
+
+function hideTyping() { $("typing-indicator")?.remove(); }
+
+function setChatLoading(on) {
+  state.chatLoading         = on;
+  $("btn-send").disabled    = on;
+  $("chat-input").disabled  = on;
+  $("send-text").classList.toggle("hidden", on);
+  $("send-spinner").classList.toggle("hidden", !on);
+}
+
+async function sendMessage() {
+  if (state.chatLoading || !state.selectedRepo) return;
+  const msg = $("chat-input").value.trim();
+  if (!msg) return;
+  $("chat-input").value = "";
+
+  const repoId = state.selectedRepo.github_repo_id;
+  const userMsg = { role: "user", content: msg, ts: new Date().toISOString() };
+  state.chatHistory[repoId] = [...(state.chatHistory[repoId] || []), userMsg];
+  appendBubble("user", msg, userMsg.ts);
+
+  setChatLoading(true);
+  showTyping();
+
+  try {
+    const data = await apiFetch(`/api/reports/${repoId}/chat`, {
+      method: "POST",
+      body:   JSON.stringify({ message: msg }),
+    });
+    hideTyping();
+    const aiMsg = { role: "ai", content: data.answer, ts: data.answered_at };
+    state.chatHistory[repoId].push(aiMsg);
+    appendBubble("ai", data.answer, data.answered_at);
+  } catch (err) {
+    hideTyping();
+    const errMsg = { role: "ai", content: `⚠ ${err.message}`, ts: new Date().toISOString() };
+    state.chatHistory[repoId].push(errMsg);
+    appendBubble("ai", errMsg.content, errMsg.ts);
+  } finally {
+    setChatLoading(false);
+    $("chat-input").focus();
+  }
+}
+
+$("btn-send").addEventListener("click", sendMessage);
+$("chat-input").addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); sendMessage(); }
+});
+$("btn-clear-chat").addEventListener("click", () => {
+  if (!state.selectedRepo) return;
+  state.chatHistory[state.selectedRepo.github_repo_id] = [];
+  renderChatHistory();
+});
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+(async () => {
+  const authed = await loadCurrentUser();
+  if (authed) {
+    await Promise.all([loadHealth(), loadRepositories()]);
+  }
+})();
+</script>
+</body>
+</html>
