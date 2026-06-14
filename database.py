@@ -12,7 +12,7 @@ MONGO_DB_NAME = os.getenv("MONGO_DB_NAME")
 
 _motor_client: AsyncIOMotorClient | None = None
 
-
+#init DB
 async def init_database() -> None:
     """Initialize Motor client and Beanie ODM."""
     global _motor_client

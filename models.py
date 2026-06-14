@@ -4,7 +4,7 @@ from beanie import Document, Indexed
 from pydantic import Field
 import pymongo
 
-
+#  Repository Document
 class RepositoryDocument(Document):
     github_repo_id: Indexed(int)
     name: str
@@ -23,7 +23,7 @@ class RepositoryDocument(Document):
             pymongo.IndexModel([("full_name", pymongo.ASCENDING)]),
         ]
 
-
+# User Document
 class UserDocument(Document):
     github_username: Indexed(str, unique=True)
     github_user_id: Optional[int] = None
@@ -41,7 +41,7 @@ class UserDocument(Document):
             pymongo.IndexModel([("github_user_id", pymongo.ASCENDING)]),
         ]
 
-
+# Git Event Document
 class GitEventDocument(Document):
     repo_id: Indexed(int)          
     repo_full_name: str            

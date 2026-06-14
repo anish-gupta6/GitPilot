@@ -4,7 +4,6 @@ from pydantic import BaseModel, Field
 
 
 #  Auth 
-
 class UserMeResponse(BaseModel):
     github_username: str
     display_name: Optional[str]
@@ -13,14 +12,12 @@ class UserMeResponse(BaseModel):
 
 
 #  Webhook 
-
 class WebhookResponse(BaseModel):
     status: str
     message: str
 
 
 #  Repository 
-
 class RepositoryOut(BaseModel):
     id: str
     github_repo_id: int
@@ -49,7 +46,6 @@ class RepoSyncResponse(BaseModel):
 
 
 #  Summary 
-
 class SummaryResponse(BaseModel):
     repo_full_name: str
     period_hours: int
@@ -59,7 +55,6 @@ class SummaryResponse(BaseModel):
 
 
 #  Chat 
-
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
 
@@ -73,7 +68,6 @@ class ChatResponse(BaseModel):
 
 
 #  Health 
-
 class HealthResponse(BaseModel):
     status: str
     database: str

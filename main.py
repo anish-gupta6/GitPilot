@@ -315,7 +315,6 @@ async def health_check():
 
 
 #  Webhook ingestion 
-
 @app.post(
     "/webhooks/github",
     response_model=WebhookResponse,
@@ -354,7 +353,6 @@ async def receive_github_webhook(
 
 
 #  Repositories 
-
 @app.post(
     "/api/user/repos/sync",
     response_model=RepoSyncResponse,
@@ -400,7 +398,6 @@ async def sync_user_repos(
         full_name    = gh_repo["full_name"]
         repo_ids.append(rid)
 
-        # Upsert repo document ─
         existing = await RepositoryDocument.find_one(
             RepositoryDocument.github_repo_id == rid
         )
@@ -420,9 +417,6 @@ async def sync_user_repos(
             ).insert()
 
         # Backfill full history for this repo 
-        # Check if we already have events for this repo in the DB.
-        # If yes, skip backfill — history already imported.
-        # If no events exist yet, fetch everything from GitHub REST API.
         existing_event_count = await GitEventDocument.find(
             GitEventDocument.repo_id == rid
         ).count()
@@ -449,7 +443,6 @@ async def sync_user_repos(
 
                 for ev in all_events:
                     # Extract created_at BEFORE constructing the document
-                    # (GitEventDocument has a default for it, we override below)
                     created_at         = ev.pop("created_at", None)
                     delivery_id        = ev.get("github_delivery_id")
 
@@ -467,14 +460,14 @@ async def sync_user_repos(
                     try:
                         doc = GitEventDocument(**ev)
                         if created_at:
-                            doc.created_at = created_at  # use real historical timestamp
+                            doc.created_at = created_at  
                         await doc.insert()
                         inserted += 1
                         events_backfilled += 1
                     except Exception as ins_exc:
                         err_str = str(ins_exc)
                         if "duplicate" in err_str.lower() or "E11000" in err_str:
-                            dupes += 1  # already in DB from a previous sync
+                            dupes += 1  
                         else:
                             logger.warning(
                                 f"Event insert failed [{delivery_id}]: {ins_exc}"
@@ -617,9 +610,7 @@ async def get_repo_summary(repo_id: int, request: Request):
     if not repo:
         raise HTTPException(status_code=404, detail=f"Repository {repo_id} not found.")
 
-    # Try last 24h first. If empty (e.g. repo has only historical data),
-    # fall back to the most recent 200 events regardless of age so the
-    # summary is always useful for existing repos being registered.
+    # Try last 24h first.
     since        = datetime.now(timezone.utc) - timedelta(hours=24)
     period_hours = 24
 
@@ -722,10 +713,7 @@ async def chat_with_repo(repo_id: int, body: ChatRequest, request: Request):
             newest       = events[0].created_at
             period_hours = max(1, int((newest - oldest).total_seconds() / 3600))
 
-    # Fetch file tree for code navigation questions ─
-    # Detects intent in agent.py (_is_code_nav_question).
-    # We always fetch the tree here so agent.py can decide whether to use it.
-    # Uses the stored access token so private repos are also supported.
+    # Fetch file tree for code navigation questions 
     file_tree: str = ""
     if user.github_access_token:
         try:
@@ -758,7 +746,7 @@ async def chat_with_repo(repo_id: int, body: ChatRequest, request: Request):
     )
 
 
-#  Static files — mount LAST so all API routes take priority ─
+#  Static files
 
 static_dir = os.path.join(os.path.dirname(__file__), "static")
 if os.path.isdir(static_dir):

@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
-# ─── Config (all from .env) ───────────────────────────────────────────────────
+# Config
 
 GITHUB_CLIENT_ID     = os.getenv("GITHUB_CLIENT_ID")
 GITHUB_CLIENT_SECRET = os.getenv("GITHUB_CLIENT_SECRET")
@@ -29,21 +29,13 @@ COOKIE_NAME          = "standup_session"
 FRONTEND_URL         = os.getenv("FRONTEND_URL")
 APP_PUBLIC_URL       = os.getenv("APP_PUBLIC_URL")
 
-# The exact URL GitHub redirects to after the user approves the OAuth app.
-# Must match EXACTLY what you register in:
-#   GitHub → Settings → Developer Settings → OAuth Apps → your app
-#   → "Authorization callback URL"
-# e.g. during local dev with ngrok: https://abc123.ngrok-free.app/auth/callback
-# e.g. in production:               https://yourdomain.com/auth/callback
+
 GITHUB_REDIRECT_URI = f"{APP_PUBLIC_URL}/auth/callback"
 
-# GitHub OAuth scopes:
-#   repo            → read private/public repos
-#   admin:repo_hook → create/list/delete webhooks on repos
 GITHUB_OAUTH_SCOPES = "repo,admin:repo_hook"
 
 
-# ─── JWT helpers ─────────────────────────────────────────────────────────────
+# JWT helpers
 
 def create_jwt(user_id: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(days=JWT_EXPIRE_DAYS)
@@ -59,7 +51,7 @@ def decode_jwt(token: str) -> Optional[str]:
         return None
 
 
-# ─── Auth dependency — use this in protected routes ──────────────────────────
+# Auth dependency
 
 async def get_current_user(request: Request) -> UserDocument:
     """
@@ -87,7 +79,7 @@ async def get_current_user(request: Request) -> UserDocument:
     return user
 
 
-# ─── Routes ───────────────────────────────────────────────────────────────────
+# Routes 
 
 @router.get("/login", summary="Redirect to GitHub OAuth consent screen")
 async def login():
@@ -140,7 +132,7 @@ async def callback(code: str, request: Request):
 
     logger.info(f"OAuth callback received, exchanging code for token...")
 
-    # ── 1. Exchange the one-time code for a GitHub access token ──────────────
+    #  Exchange the one-time code for a GitHub access token 
     async with httpx.AsyncClient(timeout=10) as client:
         token_resp = await client.post(
             "https://github.com/login/oauth/access_token",
@@ -148,7 +140,6 @@ async def callback(code: str, request: Request):
                 "client_id":     GITHUB_CLIENT_ID,
                 "client_secret": GITHUB_CLIENT_SECRET,
                 "code":          code,
-                # Must match the redirect_uri from Step 1 exactly
                 "redirect_uri":  GITHUB_REDIRECT_URI,
             },
             headers={"Accept": "application/json"},
@@ -166,7 +157,7 @@ async def callback(code: str, request: Request):
                    f"Make sure your callback URL in GitHub matches: {GITHUB_REDIRECT_URI}"
         )
 
-    # ── 2. Fetch the authenticated user's GitHub profile ─────────────────────
+    #  Fetch the authenticated user's GitHub profile
     async with httpx.AsyncClient(timeout=10) as client:
         user_resp = await client.get(
             "https://api.github.com/user",
@@ -189,7 +180,7 @@ async def callback(code: str, request: Request):
 
     logger.info(f"OAuth callback: authenticated as @{github_username} (id={github_user_id})")
 
-    # ── 3. Upsert user in MongoDB ─────────────────────────────────────────────
+    #  Upsert user in MongoDB 
     user = await UserDocument.find_one(UserDocument.github_username == github_username)
     now  = datetime.now(timezone.utc)
 
@@ -213,7 +204,7 @@ async def callback(code: str, request: Request):
         await user.insert()
         logger.info(f"Created new user: @{github_username}")
 
-    # ── 4. Issue JWT session cookie and redirect to dashboard ─────────────────
+    #  Issue JWT session cookie and redirect to dashboard
     jwt_token = create_jwt(str(user.id))
     response  = RedirectResponse(url=FRONTEND_URL, status_code=302)
     response.set_cookie(

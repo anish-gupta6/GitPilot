@@ -12,10 +12,10 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-# ─── Config ──────────────────────────────────────────────────────────────────
+#  Config 
  
 WEBHOOK_SECRET  = os.getenv("GITHUB_WEBHOOK_SECRET")
-APP_PUBLIC_URL  = os.getenv("APP_PUBLIC_URL")   # e.g. https://abc.ngrok-free.app
+APP_PUBLIC_URL  = os.getenv("APP_PUBLIC_URL")  
  
 # Events we want GitHub to fire at us
 WEBHOOK_EVENTS = [
@@ -23,8 +23,8 @@ WEBHOOK_EVENTS = [
     "pull_request",
     "pull_request_review",
     "pull_request_review_comment",
-    "create",           # branch / tag created
-    "delete",           # branch / tag deleted
+    "create",           
+    "delete",          
     "issues",
     "issue_comment",
     "release",
@@ -37,7 +37,7 @@ GH_HEADERS = lambda token: {
 }
  
  
-# ─── Signature verification ───────────────────────────────────────────────────
+#  Signature verification 
  
 def verify_webhook_signature(payload_bytes: bytes, signature_header: str) -> bool:
     """
@@ -56,7 +56,7 @@ def verify_webhook_signature(payload_bytes: bytes, signature_header: str) -> boo
     return hmac.compare_digest(f"sha256={expected_sig}", signature_header)
  
  
-# ─── GitHub REST API calls ────────────────────────────────────────────────────
+#  GitHub REST API calls 
  
 async def get_user_repos(access_token: str) -> List[Dict[str, Any]]:
     """
@@ -183,7 +183,7 @@ async def delete_webhook(access_token: str, owner: str, repo: str) -> bool:
     return False
  
  
-# ─── Historical backfill ──────────────────────────────────────────────────────
+#  Historical backfill 
  
 async def fetch_commits_history(
     access_token: str,
@@ -207,7 +207,6 @@ async def fetch_commits_history(
                 params={"per_page": 100, "page": page},
             )
             if resp.status_code == 409:
-                # 409 = empty repo, no commits yet
                 break
             if resp.status_code != 200:
                 logger.warning(
@@ -337,7 +336,7 @@ async def backfill_repo_history(
  
     result = {"commits": [], "pulls": [], "releases": []}
  
-    # ── Commits ──────────────────────────────────────────────────────────────
+    # Commits
     raw_commits = await fetch_commits_history(access_token, owner, repo)
     for c in raw_commits:
         sha       = (c.get("sha") or "")[:12]
@@ -361,7 +360,7 @@ async def backfill_repo_history(
             "created_at":         committed,
         })
  
-    # ── Pull Requests ─────────────────────────────────────────────────────────
+    # Pull Requests 
     raw_pulls = await fetch_pulls_history(access_token, owner, repo)
     for pr in raw_pulls:
         number  = pr.get("number", "?")
@@ -384,7 +383,7 @@ async def backfill_repo_history(
             "created_at":         created,
         })
  
-    # ── Releases ──────────────────────────────────────────────────────────────
+    # Releases
     raw_releases = await fetch_releases_history(access_token, owner, repo)
     for rel in raw_releases:
         author  = (rel.get("author") or {}).get("login", "unknown")
@@ -413,7 +412,7 @@ async def backfill_repo_history(
     return result
  
  
-# ─── Repository file tree ─────────────────────────────────────────────────────
+#  Repository file tree
  
 async def fetch_repo_file_tree(
     access_token: str,
@@ -437,7 +436,6 @@ async def fetch_repo_file_tree(
     Returns an empty string if the repo is empty or the API fails.
     """
     async with httpx.AsyncClient(timeout=20) as client:
-        # First get the default branch HEAD sha
         repo_resp = await client.get(
             f"https://api.github.com/repos/{owner}/{repo}",
             headers=GH_HEADERS(access_token),
@@ -448,7 +446,6 @@ async def fetch_repo_file_tree(
  
         default_branch = repo_resp.json().get("default_branch", "main")
  
-        # Get the recursive tree for the default branch
         tree_resp = await client.get(
             f"https://api.github.com/repos/{owner}/{repo}/git/trees/{default_branch}",
             headers=GH_HEADERS(access_token),
@@ -456,7 +453,7 @@ async def fetch_repo_file_tree(
         )
  
     if tree_resp.status_code == 409:
-        return ""  # empty repo
+        return ""  
  
     if tree_resp.status_code != 200:
         logger.warning(
@@ -467,7 +464,6 @@ async def fetch_repo_file_tree(
     data  = tree_resp.json()
     items = data.get("tree", [])
  
-    # Filter to files only (blobs), skip .git internals, limit total count
     files = [
         item["path"] for item in items
         if item.get("type") == "blob"
@@ -498,7 +494,6 @@ def _build_tree_string(file_paths: list) -> str:
             user.py
         main.py
     """
-    # Build a nested dict tree
     tree: dict = {}
     for path in sorted(file_paths):
         parts = path.split("/")
@@ -510,7 +505,6 @@ def _build_tree_string(file_paths: list) -> str:
  
     def render(node: dict, indent: int = 0):
         prefix = "  " * indent
-        # Sort: directories first, then files
         dirs  = [(k, v) for k, v in node.items() if v]
         files = [(k, v) for k, v in node.items() if not v]
         for name, children in sorted(dirs):

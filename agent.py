@@ -106,7 +106,6 @@ Answer:"""
 
 
 #  Intent classifier 
-
 # Keywords that suggest a code navigation / module location question
 _CODE_NAV_KEYWORDS = [
     "where is", "where are", "which file", "which module", "which folder",
@@ -127,7 +126,6 @@ def _is_code_nav_question(question: str) -> bool:
 
 
 #  LLM Factory
-
 def _get_llm(temperature: float = 0.1) -> OllamaLLM:
     return OllamaLLM(
         base_url=OLLAMA_BASE_URL,
@@ -138,7 +136,6 @@ def _get_llm(temperature: float = 0.1) -> OllamaLLM:
 
 
 #  Activity Log Formatter 
-
 def format_events_as_log(events: list) -> str:
     """Convert a list of GitEventDocument objects into a readable activity log."""
     if not events:
@@ -154,7 +151,6 @@ def format_events_as_log(events: list) -> str:
 
 
 #  Summary Chain 
-
 async def generate_summary(
     repo_full_name: str,
     events: list,
@@ -196,7 +192,6 @@ async def generate_summary(
 
 
 #  Chat Chain 
-
 async def answer_question(
     repo_full_name: str,
     question: str,
@@ -266,7 +261,6 @@ async def answer_question(
 
 
 #  Ollama Health Check 
-
 async def check_ollama_health() -> str:
     """Returns 'ok' if Ollama is reachable and the model is available."""
     try:
